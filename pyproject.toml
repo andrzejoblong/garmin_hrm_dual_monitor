@@ -1,0 +1,68 @@
+[tool.poetry]
+name = "garmin-hrm-dual-monitor"
+version = "0.1.0"
+description = "BLE Heart Rate Monitor for Garmin HRM-Dual"
+authors = ["sqm"]
+readme = "README.md"
+packages = [{include = "garmin_hrm_dual_monitor", from = "src"}]
+
+[tool.poetry.dependencies]
+python = "^3.10"
+bleak = "^2.1.1"
+aiohttp = "^3.13.3"
+aiohttp-cors = "^0.8.1"
+
+[tool.poetry.group.dev.dependencies]
+pytest = "^8.0.0"
+pytest-asyncio = "^0.23.0"
+black = "^24.0.0"
+isort = "^5.13.0"
+ruff = "^0.3.0"
+mypy = "^1.8.0"
+pre-commit = "^4.5.1"
+
+[tool.poetry.scripts]
+garmin-hrm-monitor = "garmin_hrm_dual_monitor.__main__:main"
+garmin-hrm-web = "garmin_hrm_dual_monitor.__web__:main"
+
+[build-system]
+requires = ["poetry-core"]
+build-backend = "poetry.core.masonry.api"
+
+[tool.black]
+line-length = 100
+target-version = ['py310']
+include = '\.pyi?$'
+
+[tool.isort]
+profile = "black"
+line_length = 100
+multi_line_output = 3
+include_trailing_comma = true
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = [
+    "E",  # pycodestyle errors
+    "W",  # pycodestyle warnings
+    "F",  # pyflakes
+    "I",  # isort
+    "B",  # flake8-bugbear
+    "C4", # flake8-comprehensions
+    "UP", # pyupgrade
+]
+ignore = []
+
+[tool.mypy]
+python_version = "3.10"
+warn_return_any = true
+warn_unused_configs = true
+disallow_untyped_defs = false
+disallow_incomplete_defs = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
