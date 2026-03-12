@@ -249,6 +249,13 @@ class HRWebServer:
             <button onclick="loadData()">Reload Data</button>
             <button onclick="connectLive()" id="liveBtn">Connect Live Stream</button>
             <button onclick="exportData()" id="exportBtn" disabled>Export Data</button>
+            
+            <div style="display: inline-block; margin-left: 20px;">
+                <label for="ageInput" style="margin-right: 8px;">Your age:</label>
+                <input type="number" id="ageInput" min="10" max="100" value="30" 
+                       style="width: 60px; padding: 8px; border: 2px solid #667eea; border-radius: 6px; font-size: 1em;">
+                <button onclick="updateAge()" style="margin-left: 8px;">Update Zones</button>
+            </div>
         </div>
         
         <div class="stats-grid">
@@ -306,6 +313,14 @@ class HRWebServer:
             <canvas id="rrChart"></canvas>
         </div>
         
+        <div class="chart-container">
+            <div class="chart-title">Training Zone Distribution</div>
+            <div style="text-align: center; margin-bottom: 10px; font-size: 0.9em; color: #666;">
+                <span id="zoneInfo">Calculating zones...</span>
+            </div>
+            <canvas id="zoneChart"></canvas>
+        </div>
+        
         <div id="warningBox" style="display: none;" class="warning">
             <div class="warning-title">Data Quality Warning</div>
             <div id="warningText"></div>
@@ -313,34 +328,85 @@ class HRWebServer:
     </div>
     
     <script>
-        let hrChart, rrChart;
+        let hrChart, rrChart, zoneChart;
         let ws = null;
         let isLive = false;
+        let currentData = null;  // Store current data for re-rendering
         
-        // Training zones (adjust based on your max HR)
-        const MAX_HR = 200; // TODO: Make this configurable
-        const zones = {
-            rest: [0, MAX_HR * 0.50],
-            easy: [MAX_HR * 0.50, MAX_HR * 0.60],
-            aerobic: [MAX_HR * 0.60, MAX_HR * 0.70],
-            threshold: [MAX_HR * 0.70, MAX_HR * 0.80],
-            anaerobic: [MAX_HR * 0.80, MAX_HR * 0.90],
-            max: [MAX_HR * 0.90, MAX_HR]
-        };
+        // Max HR will be calculated from age input
+        let MAX_HR = 190;  // Initial value, will be updated from age input
+        
+        // Calculate max HR from age
+        function calculateMaxHR(age) {
+            return 220 - age;
+        }
+        
+        // Update age and recalculate zones
+        function updateAge() {
+            const age = parseInt(document.getElementById('ageInput').value);
+            
+            if (age < 10 || age > 100) {
+                alert('Please enter a valid age between 10 and 100');
+                return;
+            }
+            
+            MAX_HR = calculateMaxHR(age);
+            console.log(`Age updated to ${age}, Max HR: ${MAX_HR} bpm`);
+            
+            // Update zone info display
+            document.getElementById('zoneInfo').textContent = 
+                `Max HR: ${MAX_HR} bpm (age: ${age})`;
+            
+            // Re-render charts with new zones if data is available
+            if (currentData) {
+                updateCharts(currentData);
+            }
+        }
+        
+        // Or set your actual measured max HR directly:
+
+        // MAX_HR = 185;  // Uncomment and set your actual max HR
+        
+        // Training zones based on % of max HR (standard zones)
+        function getZoneDefinitions(maxHR) {
+            return [
+                { name: 'Z0: Rest', min: 0, max: maxHR * 0.50, color: '#6b7280', desc: '< 50% max HR' },
+                { name: 'Z1: Easy', min: maxHR * 0.50, max: maxHR * 0.60, color: '#10b981', desc: '50-60% max HR (Recovery)' },
+                { name: 'Z2: Aerobic', min: maxHR * 0.60, max: maxHR * 0.70, color: '#3b82f6', desc: '60-70% max HR (Base building)' },
+                { name: 'Z3: Threshold', min: maxHR * 0.70, max: maxHR * 0.80, color: '#f59e0b', desc: '70-80% max HR (Tempo)' },
+                { name: 'Z4: Anaerobic', min: maxHR * 0.80, max: maxHR * 0.90, color: '#ef4444', desc: '80-90% max HR (Hard)' },
+                { name: 'Z5: Max', min: maxHR * 0.90, max: maxHR * 1.0, color: '#991b1b', desc: '90-100% max HR (Sprint)' }
+            ];
+        }
         
         function getZone(hr) {
-            if (hr < zones.easy[0]) return { name: 'Rest', class: 'zone-rest' };
-            if (hr < zones.aerobic[0]) return { name: 'Easy', class: 'zone-easy' };
-            if (hr < zones.threshold[0]) return { name: 'Aerobic', class: 'zone-aerobic' };
-            if (hr < zones.anaerobic[0]) return { name: 'Threshold', class: 'zone-threshold' };
-            if (hr < zones.max[0]) return { name: 'Anaerobic', class: 'zone-anaerobic' };
-            return { name: 'Max', class: 'zone-max' };
+            const zones = getZoneDefinitions(MAX_HR);
+            for (let i = 0; i < zones.length; i++) {
+                if (hr >= zones[i].min && hr < zones[i].max) {
+                    return { name: zones[i].name, class: `zone-${i}` };
+                }
+            }
+            return { name: 'Z5: Max', class: 'zone-5' };
         }
         
         async function loadData() {
             try {
+                // Initialize age and max HR from input
+                const age = parseInt(document.getElementById('ageInput').value);
+                MAX_HR = calculateMaxHR(age);
+                
+                // Update zone info display
+                document.getElementById('zoneInfo').textContent = 
+                    `Max HR: ${MAX_HR} bpm (age: ${age})`;
+                
                 const response = await fetch('/api/data');
                 const data = await response.json();
+                
+                // Store data for later use (when updating age)
+                currentData = data;
+                
+                console.log(`Loaded ${data.length} samples`);
+                console.log(`Training zones calculated for max HR: ${MAX_HR} bpm`);
                 
                 updateCharts(data);
                 
@@ -356,29 +422,94 @@ class HRWebServer:
             }
         }
         
+        // Simple downsampling - take every Nth point
+        function downsampleData(data, maxPoints) {
+            if (data.length <= maxPoints) {
+                return data;
+            }
+            
+            const step = Math.ceil(data.length / maxPoints);
+            const downsampled = [];
+            
+            for (let i = 0; i < data.length; i += step) {
+                downsampled.push(data[i]);
+            }
+            
+            // Always include the last point
+            if (downsampled[downsampled.length - 1] !== data[data.length - 1]) {
+                downsampled.push(data[data.length - 1]);
+            }
+            
+            return downsampled;
+        }
+        
         function updateCharts(data) {
+            // Determine if we need to downsample (more than 1000 points)
+            const MAX_POINTS = 1000;
+            const needsDownsampling = data.length > MAX_POINTS;
+            
+            if (needsDownsampling) {
+                console.log(`Downsampling ${data.length} points to ~${MAX_POINTS} for better performance`);
+            }
+            
             // HR Chart
             const hrCtx = document.getElementById('hrChart').getContext('2d');
             if (hrChart) hrChart.destroy();
             
+            // Prepare HR data
+            let hrDataPoints = data.map((d, i) => ({
+                x: i,
+                y: d.heart_rate,
+                timestamp: d.timestamp
+            }));
+            
+            // Downsample if needed
+            if (needsDownsampling) {
+                hrDataPoints = downsampleData(hrDataPoints, MAX_POINTS);
+                console.log(`After downsampling: ${hrDataPoints.length} points`);
+            }
+            
             hrChart = new Chart(hrCtx, {
                 type: 'line',
                 data: {
-                    labels: data.map(d => new Date(d.timestamp).toLocaleTimeString()),
+                    labels: hrDataPoints.map((d, i) => {
+                        const date = new Date(d.timestamp);
+                        // Show fewer labels for readability
+                        if (hrDataPoints.length > 100 && i % Math.ceil(hrDataPoints.length / 20) !== 0) {
+                            return '';
+                        }
+                        return date.toLocaleTimeString();
+                    }),
                     datasets: [{
                         label: 'Heart Rate (bpm)',
-                        data: data.map(d => d.heart_rate),
+                        data: hrDataPoints.map(d => d.y),
                         borderColor: '#667eea',
                         backgroundColor: 'rgba(102, 126, 234, 0.1)',
                         tension: 0.4,
-                        fill: true
+                        fill: true,
+                        pointRadius: hrDataPoints.length > 500 ? 0 : 2,  // Hide points if too many
+                        pointHoverRadius: 4
                     }]
                 },
                 options: {
                     responsive: true,
+                    maintainAspectRatio: true,
+                    interaction: {
+                        mode: 'nearest',
+                        axis: 'x',
+                        intersect: false
+                    },
                     plugins: {
                         legend: {
                             display: true
+                        },
+                        tooltip: {
+                            callbacks: {
+                                title: function(context) {
+                                    const point = hrDataPoints[context[0].dataIndex];
+                                    return new Date(point.timestamp).toLocaleString();
+                                }
+                            }
                         }
                     },
                     scales: {
@@ -387,6 +518,16 @@ class HRWebServer:
                             title: {
                                 display: true,
                                 text: 'Heart Rate (bpm)'
+                            }
+                        },
+                        x: {
+                            title: {
+                                display: true,
+                                text: `Time (${needsDownsampling ? 'downsampled to ~' + hrDataPoints.length + ' points' : data.length + ' points'})`
+                            },
+                            ticks: {
+                                maxRotation: 45,
+                                minRotation: 45
                             }
                         }
                     }
@@ -399,41 +540,195 @@ class HRWebServer:
                 const rrCtx = document.getElementById('rrChart').getContext('2d');
                 if (rrChart) rrChart.destroy();
                 
-                rrChart = new Chart(rrCtx, {
-                    type: 'scatter',
-                    data: {
-                        datasets: [{
-                            label: 'RR Intervals (ms)',
-                            data: rrData.map((rr, i) => ({ x: i, y: rr })),
-                            backgroundColor: '#10b981',
-                            borderColor: '#059669',
-                        }]
-                    },
-                    options: {
-                        responsive: true,
-                        plugins: {
-                            legend: {
-                                display: true
-                            }
+                // For RR intervals, use histogram instead of scatter for large datasets
+                if (rrData.length > 500) {
+                    // Create histogram
+                    const minRR = Math.min(...rrData);
+                    const maxRR = Math.max(...rrData);
+                    const binCount = 50;
+                    const binSize = (maxRR - minRR) / binCount;
+                    
+                    const bins = new Array(binCount).fill(0);
+                    const binLabels = [];
+                    
+                    for (let i = 0; i < binCount; i++) {
+                        binLabels.push(Math.round(minRR + i * binSize));
+                    }
+                    
+                    rrData.forEach(rr => {
+                        const binIndex = Math.min(Math.floor((rr - minRR) / binSize), binCount - 1);
+                        bins[binIndex]++;
+                    });
+                    
+                    rrChart = new Chart(rrCtx, {
+                        type: 'bar',
+                        data: {
+                            labels: binLabels,
+                            datasets: [{
+                                label: 'RR Interval Distribution',
+                                data: bins,
+                                backgroundColor: 'rgba(16, 185, 129, 0.6)',
+                                borderColor: '#059669',
+                                borderWidth: 1
+                            }]
                         },
-                        scales: {
-                            x: {
-                                title: {
-                                    display: true,
-                                    text: 'Sample'
+                        options: {
+                            responsive: true,
+                            plugins: {
+                                legend: {
+                                    display: true
+                                },
+                                tooltip: {
+                                    callbacks: {
+                                        title: function(context) {
+                                            return `RR: ${context[0].label} ms`;
+                                        },
+                                        label: function(context) {
+                                            return `Count: ${context.parsed.y}`;
+                                        }
+                                    }
                                 }
                             },
-                            y: {
-                                title: {
-                                    display: true,
-                                    text: 'RR Interval (ms)'
+                            scales: {
+                                x: {
+                                    title: {
+                                        display: true,
+                                        text: 'RR Interval (ms)'
+                                    },
+                                    ticks: {
+                                        maxRotation: 0,
+                                        autoSkip: true,
+                                        maxTicksLimit: 10
+                                    }
+                                },
+                                y: {
+                                    title: {
+                                        display: true,
+                                        text: 'Frequency'
+                                    }
                                 }
                             }
                         }
-                    }
-                });
+                    });
+                } else {
+                    // Use scatter plot for smaller datasets
+                    rrChart = new Chart(rrCtx, {
+                        type: 'scatter',
+                        data: {
+                            datasets: [{
+                                label: 'RR Intervals (ms)',
+                                data: rrData.map((rr, i) => ({ x: i, y: rr })),
+                                backgroundColor: '#10b981',
+                                borderColor: '#059669',
+                            }]
+                        },
+                        options: {
+                            responsive: true,
+                            plugins: {
+                                legend: {
+                                    display: true
+                                }
+                            },
+                            scales: {
+                                x: {
+                                    title: {
+                                        display: true,
+                                        text: 'Sample'
+                                    }
+                                },
+                                y: {
+                                    title: {
+                                        display: true,
+                                        text: 'RR Interval (ms)'
+                                    }
+                                }
+                            }
+                        }
+                    });
+                }
             }
+            
+            // Zone Distribution Chart
+            const zoneCtx = document.getElementById('zoneChart').getContext('2d');
+            if (zoneChart) zoneChart.destroy();
+            
+            // Use global zone definitions
+            const zoneDefinitions = getZoneDefinitions(MAX_HR);
+            
+            const zoneCounts = new Array(6).fill(0);
+            
+            data.forEach(d => {
+                const hr = d.heart_rate;
+                for (let i = 0; i < zoneDefinitions.length; i++) {
+                    if (hr >= zoneDefinitions[i].min && hr < zoneDefinitions[i].max) {
+                        zoneCounts[i]++;
+                        break;
+                    }
+                }
+            });
+            
+            // Convert counts to time (assuming 1 sample per second)
+            const zoneMinutes = zoneCounts.map(count => (count / 60).toFixed(1));
+            const zonePercentages = zoneCounts.map(count => ((count / data.length) * 100).toFixed(1));
+            
+            zoneChart = new Chart(zoneCtx, {
+                type: 'bar',
+                data: {
+                    labels: zoneDefinitions.map((z, i) => {
+                        const minHR = Math.round(z.min);
+                        const maxHR = Math.round(z.max);
+                        return `${z.name}\n(${minHR}-${maxHR} bpm)`;
+                    }),
+                    datasets: [{
+                        label: 'Time in Zone (minutes)',
+                        data: zoneMinutes,
+                        backgroundColor: zoneDefinitions.map(z => z.color),
+                        borderColor: zoneDefinitions.map(z => z.color),
+                        borderWidth: 1
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    plugins: {
+                        legend: {
+                            display: false
+                        },
+                        tooltip: {
+                            callbacks: {
+                                label: function(context) {
+                                    const minutes = context.parsed.y;
+                                    const percentage = zonePercentages[context.dataIndex];
+                                    const hours = Math.floor(minutes / 60);
+                                    const mins = Math.floor(minutes % 60);
+                                    const timeStr = hours > 0 ? `${hours}h ${mins}m` : `${mins}m`;
+                                    return [
+                                        `Time: ${timeStr}`,
+                                        `Percentage: ${percentage}%`,
+                                        `Samples: ${zoneCounts[context.dataIndex]}`
+                                    ];
+                                }
+                            }
+                        }
+                    },
+                    scales: {
+                        x: {
+                            title: {
+                                display: true,
+                                text: 'Training Zone'
+                            }
+                        },
+                        y: {
+                            beginAtZero: true,
+                            title: {
+                                display: true,
+                                text: 'Time (minutes)'
+                            }
+                        }
+                    }
+                }
+            });
         }
+        
         
         function updateStats(stats) {
             document.getElementById('currentHR').innerHTML = 
