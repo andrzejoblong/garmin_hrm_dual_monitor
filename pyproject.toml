@@ -11,6 +11,11 @@ python = "^3.10"
 bleak = "^2.1.1"
 aiohttp = "^3.13.3"
 aiohttp-cors = "^0.8.1"
+fastapi = ">=0.115.0"
+uvicorn = {version = ">=0.30.0", extras = ["standard"]}
+sqlmodel = ">=0.0.21"
+aiosqlite = ">=0.20.0"
+greenlet = "^3.3.2"
 
 [tool.poetry.group.dev.dependencies]
 pytest = "^8.0.0"
@@ -22,8 +27,9 @@ mypy = "^1.8.0"
 pre-commit = "^4.5.1"
 
 [tool.poetry.scripts]
-garmin-hrm-monitor = "garmin_hrm_dual_monitor.__main__:main"
+garmin-hrm-monitor = "garmin_hrm_dual_monitor.__monitor__:main"
 garmin-hrm-web = "garmin_hrm_dual_monitor.__web__:main"
+garmin-hrm-api = "garmin_hrm_dual_monitor.__api__:main"
 
 [build-system]
 requires = ["poetry-core"]

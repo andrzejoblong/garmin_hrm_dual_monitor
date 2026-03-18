@@ -29,32 +29,76 @@ poetry install
 
 ## Usage
 
-Run the application using Poetry:
+The application consists of two separate services that can run independently:
+
+### 1. API Server (Always Running)
+
+Start the FastAPI server (provides REST API + WebSocket + database):
 
 ```bash
-poetry run python -m garmin_hrm_dual_monitor
+poetry run garmin-hrm-api
 ```
 
-Or activate the virtual environment first:
+This runs on `http://localhost:8000` by default. The server handles:
+- Training session management (CRUD operations)
+- Heart rate sample storage (SQLite database)
+- WebSocket live streaming
+- Frontend serving
+
+**The API server runs independently of the BLE sensor** - you can browse historical data even when the sensor is not connected.
+
+### 2. BLE Monitor Service (Connects to Sensor)
+
+In a **separate terminal**, start the BLE monitor:
 
 ```bash
-poetry shell
-python -m garmin_hrm_dual_monitor
+poetry run garmin-hrm-monitor
 ```
 
-### Debug Mode
+The monitor will:
+- Automatically scan for Garmin HRM-Dual devices
+- Retry every 5 seconds if sensor not found (no exit!)
+- Create a new training session via API
+- Stream heart rate data to the API server
+- Gracefully stop the session on Ctrl+C
 
-To see raw BLE data and debug information:
+**No sensor required** - the API server continues running and serving historical data!
+
+### Quick Start
 
 ```bash
-poetry run python -m garmin_hrm_dual_monitor --debug
+# Terminal 1: Start API server
+poetry run garmin-hrm-api
+
+# Terminal 2: Start monitor (turn on your HRM sensor first)
+poetry run garmin-hrm-monitor
+
+# Terminal 3: Open frontend
+cd frontend && npm run dev
+# Visit http://localhost:5173
 ```
 
-This will show:
-- Raw flag bytes in hex and binary
-- Heart rate format (UINT8/UINT16)
-- Sensor contact status bits
-- Full raw data from the device
+### Monitor Options
+
+**Debug mode** - see raw BLE data:
+```bash
+poetry run garmin-hrm-monitor --debug
+```
+
+**Custom API server** (different host/port):
+```bash
+poetry run garmin-hrm-monitor --api-host 192.168.1.100 --api-port 9000
+```
+
+**Training name**:
+```bash
+poetry run garmin-hrm-monitor --training-name "Morning Run"
+```
+
+**Local CSV backup** (optional, in addition to database):
+```bash
+poetry run garmin-hrm-monitor --output backup.csv
+```
 
 ### Data Logging
 

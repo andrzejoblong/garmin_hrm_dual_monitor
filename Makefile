@@ -1,4 +1,4 @@
-.PHONY: help install test lint format clean run
+.PHONY: help install test lint format clean run run-api
 
 help:
 	@echo "Available commands:"
@@ -7,10 +7,11 @@ help:
 	@echo "  make lint       - Run linters"
 	@echo "  make format     - Format code"
 	@echo "  make clean      - Clean cache files"
-	@echo "  make run        - Run the application"
+	@echo "  make run        - Run the BLE monitor"
+	@echo "  make run-api    - Run the standalone FastAPI server"
 
 install:
-	poetry install
+	poetry install --with dev
 
 test:
 	poetry run pytest -v
@@ -32,4 +33,7 @@ clean:
 	find . -type f -name "*.pyc" -delete 2>/dev/null || true
 
 run:
-	poetry run python -m garmin_hrm_dual_monitor
+	poetry run garmin-hrm-monitor
+
+run-api:
+	poetry run garmin-hrm-api

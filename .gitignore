@@ -135,8 +135,13 @@ cython_debug/
 # IDEs
 .idea/
 .vscode/
+
+# Claude Code
+.claude/
+CLAUDE.md
 *.swp
 *.swo
 *~
 .DS_Store
 *.csv
+.sisyphus/
